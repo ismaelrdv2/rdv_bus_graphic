@@ -1,5 +1,13 @@
 # Histórico de alterações — RDV Bus Studio
 
+## [0.1.0-alpha.9.3.26] — Abertura e projetos
+
+- Tela de abertura com arte RDV Bus Studio e RDV Software aprovada e entrada responsiva.
+- Novo projeto: proporção e modo de produção; abrir arquivo e continuar último projeto.
+- Proteção de autosave e preservação de proporção e modo nos projetos salvos.
+- Novo ícone Tauri e Windows; artes de teste em resolução reduzida. Editor por categoria preservado.
+
+
 ## [0.1.0-alpha.9.3.25] — FFmpeg externo e AppImage
 
 - FFmpeg do sistema executado sem LD_LIBRARY_PATH, LD_PRELOAD e LD_AUDIT herdados do AppImage; PATH exclui diretórios internos do pacote. Ambiente do Studio preservado.

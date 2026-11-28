@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.1.0-alpha.9.3.25';
+export const APP_VERSION = '0.1.0-alpha.9.3.26';
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_DURATION = 5.3;
 export const MAX_ELEMENTS = 64;
@@ -130,6 +130,7 @@ export interface HudElement {
 }
 
 export interface RDVProject {
+  productionMode?:'manual'|'wizard';
   schemaVersion: 1;
   appVersion: string;
   id: string;

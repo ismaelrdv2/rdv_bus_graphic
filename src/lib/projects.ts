@@ -18,6 +18,10 @@ export function loadAutosave(): RDVProject {
   }
 }
 
+export function hasAutosave(): boolean {
+  try{const raw=localStorage.getItem(AUTOSAVE_KEY);if(!raw)return false;validateProject(JSON.parse(raw));return true;}catch{return false;}
+}
+
 export function writeAutosave(project: RDVProject): boolean {
   try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(project)); return true; }
   catch { return false; /* Quota esgotada: salvar manualmente permanece disponível. */ }

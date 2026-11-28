@@ -4,6 +4,7 @@
   import { save as nativeSave } from '@tauri-apps/plugin-dialog';
   import { writeTextFile } from '@tauri-apps/plugin-fs';
   import { getOutputDirectory, joinOutputPath, openOutputDirectory, rememberOutputFile } from './lib/output';
+  import ProjectHome from './components/ProjectHome.svelte';
   import Icon from './components/Icon.svelte';
   import ProductionProgress from './components/ProductionProgress.svelte';
   import Navigator from './components/Navigator.svelte';
@@ -24,7 +25,7 @@
   import { canonicalFreeTextStyle, studioOnlyStyle, labelBarDimensions, estimatedLabelWidth, type LabelBarSize } from './lib/freeTextModes';
   import { setProductionAwake, beginVideo, pushVideoFrame, finishVideo, cancelVideo, exportFrameSvg, svgToPngBase64, VIDEO_FORMATS, type VideoFormat, type RasterQuality, type ExportBackground } from './lib/video';
   import { MAX_ELEMENTS, type TextFormatting, type TextAlign, type BulletMode, type ElementKind, type FreeTextStyle, type RichTextSettings, type TechnicalLayout, type HudElement, type HudStyle, type RDVProject, type TextField, type TextColorKey, type TextColorRole, type TextColorGroup, type PaletteColors, type PaletteId, type UiStatus } from './lib/types';
-  import { isDesktop, loadAutosave, openProjectBrowser, openProjectNative, saveProject, writeAutosave } from './lib/projects';
+  import { isDesktop, loadAutosave, hasAutosave, openProjectBrowser, openProjectNative, saveProject, writeAutosave } from './lib/projects';
   import { KDENLIVE_OVERLAY_PRESET, prepareKdenliveClip } from './lib/kdenlive';
 
   let showNavigator=false;
@@ -41,6 +42,7 @@
     try{await setProductionAwake(true);job=await beginVideo(path,width,height,fps,frames,mode==='alpha'?'mov-qtrle':'mp4-h264');for(let i=0;i<frames;i++){if(cancel())throw Error('Exportação cancelada.');const png=await svgToPngBase64(render(i/fps),width,height,canvas,1,mode==='alpha'?'transparent':mode);await pushVideoFrame(job,png);progress(i+1,frames);}if(cancel())throw Error('Exportação cancelada.');const result=await finishVideo(job);job=undefined;return result;}finally{if(job)await cancelVideo(job).catch(()=>{});await setProductionAwake(false);}
   }
   let project: RDVProject = loadAutosave();
+  let editorEntered=false,hasResume=hasAutosave(),startupError='';
   let selectedId: string | null = project.elements[0]?.id || null;
   let time = 1.65;
   let playing = false;
@@ -56,7 +58,7 @@
   let previewBackground: 'black' | 'checker' = 'checker';
   let autosaveOk = true;
   let showExportVideo = false;
-  let productionMode:'manual'|'wizard'='manual';
+  let productionMode:'manual'|'wizard'=project.productionMode==='wizard'?'wizard':'manual';
   let wizardIndex=0;
   let wizardCreditType:'film'|'photo'='film';
   let renderingProject:RDVProject=project;
@@ -78,7 +80,7 @@
   });
 
   $: selected = project.elements.find(element => element.id === selectedId) || null;
-  $: autosaveOk = writeAutosave(project);
+  $: if(editorEntered) autosaveOk = writeAutosave({...project,productionMode});
   $: activeDuration=selected?.productionDuration??project.canvas.duration;
   $: totalFrames = Math.round(activeDuration * project.canvas.fps);
   // Each category is previewed on its own, exactly as it is exported.
@@ -666,18 +668,27 @@
 
   function stopAndRewind(): void { stopPlayback(); time = 0; }
 
+  function restoreMode(){
+    productionMode=project.productionMode==='wizard'?'wizard':'manual';
+    const kind=project.elements.find(e=>e.id===selectedId)?.kind;
+    wizardIndex=Math.max(0,WIZARD_STEPS.findIndex(s=>s.kind===kind));
+  }
+  function enterNew(format:'landscape'|'portrait',mode:'manual'|'wizard'){
+    if(hasResume&&!confirm('Criar novo projeto? O último salvamento automático será substituído. Salve o projeto anterior em JSON antes, se desejar preservá-lo.'))return;
+    stopPlayback();project=newProject();selectedId=project.elements[0]?.id||null;time=0;productionMode='manual';
+    changeCanvas('orientation',format);
+    if(mode==='wizard')startWizard();
+    editorEntered=true;hasResume=true;startupError='';notify('Novo projeto criado.','success');
+  }
+  function resumeProject(){if(hasResume){restoreMode();editorEntered=true;startupError='';}}
   function resetProject(): void {
-    if (!confirm('Criar um novo projeto? O projeto atual permanece no último arquivo salvo, caso exista.')) return;
-    stopPlayback();
-    project = newProject();
-    selectedId = project.elements[0]?.id || null;
-    time = 1.65;
-    notify('Novo projeto criado.', 'success');
+    if(exportingVideo)return;
+    stopPlayback();project={...project,productionMode};hasResume=true;editorEntered=false;startupError='';
   }
 
   async function saveCurrentProject(): Promise<void> {
     try {
-      if (await saveProject(project)) {
+      if (await saveProject({...project,productionMode})) {
         if (isDesktop()) outputDirectory = await getOutputDirectory();
         notify(isDesktop() ? 'Projeto salvo no arquivo selecionado.' : 'Download do projeto iniciado.', 'success');
       }
@@ -687,10 +698,12 @@
   }
 
   function installProject(loaded: RDVProject): void {
+    if(!editorEntered&&hasResume&&!confirm('Abrir este projeto substituirá o último salvamento automático. Continuar?'))return;
     stopPlayback();
     project = loaded;
     selectedId = loaded.elements[0]?.id || null;
     time = Math.min(1.65, loaded.canvas.duration / 2);
+    restoreMode();editorEntered=true;hasResume=true;startupError='';
     notify('Projeto carregado com sucesso.', 'success');
   }
 
@@ -701,7 +714,7 @@
         if (loaded) installProject(loaded);
       } else fileInput.click();
     } catch (error) {
-      notify(`Erro ao abrir: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      startupError=`Erro ao abrir: ${error instanceof Error ? error.message : String(error)}`;notify(startupError,'error');
     }
   }
 
@@ -711,7 +724,7 @@
     input.value = '';
     if (!file) return;
     try { installProject(await openProjectBrowser(file)); }
-    catch (error) { notify(`Projeto inválido: ${error instanceof Error ? error.message : String(error)}`, 'error'); }
+    catch (error) { startupError=`Projeto inválido: ${error instanceof Error ? error.message : String(error)}`;notify(startupError,'error'); }
   }
 
   async function openOutputFolder(): Promise<void> {
@@ -882,6 +895,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if(!editorEntered)return;
     const element = event.target as HTMLElement;
     const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element?.tagName) || element?.isContentEditable;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveCurrentProject(); }
@@ -900,10 +914,13 @@
 <svelte:window on:keydown={handleKeydown}/>
 <input class="visually-hidden" type="file" accept=".json,application/json" bind:this={fileInput} on:change={fileChosen}/>
 
+{#if !editorEntered}
+  <ProjectHome platform="Desktop" version={APP_VERSION} lastName={hasResume?project.name:''} error={startupError} onNew={enterNew} onOpen={()=>void openCurrentProject()} onResume={resumeProject}/>
+{:else}
 <div class="app-shell">
   <header class="app-header">
     <div class="brand-zone">
-      <div class="app-brand" title="RDV Bus Studio"><div class="brand-icon"><Icon name="bus" size={25} stroke={2}/></div><div class="brand-title">RDV <span>Bus</span><small>STUDIO</small></div></div>
+      <div class="app-brand" title="RDV Bus Studio"><div class="brand-icon"><img src="./branding/icon.jpg" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit"/></div><div class="brand-title">RDV <span>Bus</span><small>STUDIO</small></div></div>
       <div class="header-divider"></div>
       <div class="project-control"><span class="project-label">PROJETO ATUAL</span><div class="project-input-wrap"><Icon name="edit" size={14}/><input aria-label="Nome do projeto" value={project.name} maxlength="120" on:input={(event) => applyChange({ ...project, name: event.currentTarget.value })}/></div></div>
     </div>
@@ -1142,3 +1159,5 @@
 {/if}
 
 {#if showNavigator}<Navigator palette={project.palette?.colors||DEFAULT_PALETTE.colors} backgroundOpacity={project.palette?.backgroundOpacity??100} projectName={project.name} onClose={()=>showNavigator=false} saveText={saveNavigatorText} renderVideo={renderNavigator}/>{/if}
+
+{/if}

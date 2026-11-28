@@ -155,6 +155,7 @@ export function validateProject(raw: unknown): RDVProject {
   };
   return {
     schemaVersion: 1,
+    productionMode: raw.productionMode==='wizard'?'wizard':'manual',
     appVersion: safeString(raw.appVersion, 40) || 'desconhecida',
     id: safeString(raw.id, 100) || 'importado',
     name: safeString(raw.name, 120) || 'Projeto importado',
