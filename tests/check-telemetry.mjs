@@ -26,3 +26,13 @@ const located=m.makeManualTrack([{time:0,speedKmh:20,street:'A',lat:0,lon:0},{ti
 assert(m.manualHasMap(located));assert(m.frameSvg(located,5000,view).includes('TRAJETO ESTIMADO'));assert(Math.abs(m.at(located,5000).lon-.0005)<1e-9);
 assert.throws(()=>m.makeManualTrack([{time:0,speedKmh:-1}],10));assert.throws(()=>m.makeManualTrack([{time:0,speedKmh:5,lat:0}],10));
 console.log('Manual: interpolação, limites, vias, coordenadas opcionais e persistência OK.');
+
+const osmSource=readFileSync(new URL('../src/lib/osm.ts',import.meta.url),'utf8');
+const osmJS=ts.transpileModule(osmSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const osm=await import('data:text/javascript;base64,'+Buffer.from(osmJS).toString('base64'));
+const fixture=osm.parseOsm({elements:[{type:'way',id:1,tags:{name:'Rua Teste',highway:'residential'},geometry:[{lat:0,lon:-.002},{lat:0,lon:.002}]}]});
+assert.equal(fixture.length,1);assert.equal(m.nearestStreet({t:0,lat:0,lon:0},fixture),'Rua Teste');assert.equal(m.nearestStreet({t:0,lat:.01,lon:0},fixture),undefined);
+assert(m.frameSvg(track,0,view,fixture).includes('OpenStreetMap'));assert(m.frameSvg(track,0,view,fixture).includes('Rua Teste'));
+const regs=osm.osmRegions(track);assert.equal(regs.length,1);assert(osm.osmQuery(regs[0]).includes('out tags geom'));assert.equal(osm.osmRegions(demo).length,0);assert.throws(()=>osm.parseOsm({remark:'timeout',elements:[]}));
+assert(ui.includes('Carregar mapa OpenStreetMap')&&ui.includes('void downloadMap()')&&ui.includes('mapLoading'));
+console.log('OSM: recortes limitados, geometria, nome de rua, atribuição SVG e carregamento: OK.');

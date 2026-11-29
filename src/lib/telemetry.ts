@@ -1,7 +1,7 @@
 export interface Sample { t:number; lat:number; lon:number; speed?:number; bearing?:number; accuracy?:number; street?:string }
 export interface ManualKey { time:number; speedKmh:number; street:string; lat?:number; lon?:number }
 export interface Track { demo:boolean; points:Sample[]; manualKeys?:ManualKey[]; manualDuration?:number }
-export interface MapLine { coords:[number,number][]; name?:string }
+export interface MapLine { coords:[number,number][]; name?:string; highway?:string; osmId?:number; source?:'osm' }
 export interface Palette { primary:string; secondary:string; background:string }
 export interface View { width:number; height:number; corner:string; scale:number; opacity:number; heading:boolean; tilt:boolean; radius:number; autoZoom:boolean; theme:string; gauge:string; map:boolean; palette:Palette; backgroundOpacity?:number }
 const rad=Math.PI/180;
@@ -62,6 +62,42 @@ export async function mp4Creation(file:Blob):Promise<number|null>{
 }
 const esc=(s:unknown)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 const color=(s:string,f:string)=>/^#[0-9a-f]{6}$/i.test(s)?s:f;
+
+type RoadBounds={line:MapLine;minX:number;maxX:number;minY:number;maxY:number};
+const boundsCache=new WeakMap<MapLine[],RoadBounds[]>();
+function nearbyRoads(roads:MapLine[],center:Sample,radius:number){
+ let boxes=boundsCache.get(roads);
+ if(!boxes){boxes=roads.map(line=>{let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;for(const [x,y] of line.coords){minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}return {line,minX,maxX,minY,maxY};});boundsCache.set(roads,boxes);}
+ const dy=radius/111195,dx=dy/Math.max(.1,Math.cos(center.lat*rad));
+ return boxes.filter(b=>b.maxX>=center.lon-dx&&b.minX<=center.lon+dx&&b.maxY>=center.lat-dy&&b.minY<=center.lat+dy).map(b=>b.line);
+}
+export function nearestStreet(s:Sample|null,roads:MapLine[]):string|undefined{
+ if(!s||!finite(s.lat)||!finite(s.lon))return undefined;
+ if(s.street)return s.street;if((s.accuracy??0)>45)return undefined;
+ let best=45,name:string|undefined;const sx=111195*Math.cos(s.lat*rad);
+ for(const l of nearbyRoads(roads,s,55)){if(!l.name)continue;for(let i=1;i<l.coords.length;i++){
+  const a=l.coords[i-1],b=l.coords[i],x=(a[0]-s.lon)*sx,y=(a[1]-s.lat)*111195,u=(b[0]-a[0])*sx,v=(b[1]-a[1])*111195;
+  const f=clamp(-(x*u+y*v)/(u*u+v*v||1),0,1),d=Math.hypot(x+f*u,y+f*v);
+  if(d<best){best=d;name=l.name;}
+ }}
+ return name;
+}
+function roadWidth(l:MapLine){return /^(motorway|trunk|primary)/.test(l.highway??'')?7:/^(secondary|tertiary)/.test(l.highway??'')?5:3;}
+function roadLabels(local:MapLine[],project:(lat:number,lon:number)=>number[],fg:string,bg:string){
+ const used:{x:number;y:number;w:number;h:number}[]=[],names=new Set<string>();let svg='';
+ for(const l of [...local].sort((a,b)=>roadWidth(b)-roadWidth(a))){
+  if(!l.name||names.has(l.name)||used.length>=10)continue;
+  const label=l.name.slice(0,32),w=label.length*5.1+8;
+  for(let i=1;i<l.coords.length;i++){
+   const a=project(l.coords[i-1][1],l.coords[i-1][0]),b=project(l.coords[i][1],l.coords[i][0]),x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;
+   if(x-w/2<12||x+w/2>388||y<67||y>194||Math.hypot(x-200,y-132)<22||Math.hypot(b[0]-a[0],b[1]-a[1])<12)continue;
+   const box={x:x-w/2,y:y-9,w,h:13};if(used.some(u=>box.x<u.x+u.w&&box.x+box.w>u.x&&box.y<u.y+u.h&&box.y+box.h>u.y))continue;
+   used.push(box);names.add(l.name);svg+='<text x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" font-size="10" text-anchor="middle" paint-order="stroke" stroke="'+bg+'" stroke-width="2.8" fill="'+fg+'">'+esc(label)+'</text>';break;
+  }
+ }
+ return svg;
+}
+
 export function frameSvg(track:Track,t:number,v:View,roads:MapLine[]=[]):string{
  if(track.manualKeys&&!manualHasMap(track))v={...v,map:false};
  const s=at(track,t),W=v.width,H=v.height,P=color(v.palette.primary,'#E2BA5A'),S=color(v.palette.secondary,'#B98BE8'),B=color(v.palette.background,'#200F31');
@@ -72,13 +108,13 @@ export function frameSvg(track:Track,t:number,v:View,roads:MapLine[]=[]):string{
  const center=s??track.points[0],rot=v.heading?-(s?.bearing??0)*rad:0;
  const project=(lat:number,lon:number)=>{const dx=(((lon-center.lon+540)%360)-180)*111195*Math.cos(center.lat*rad),dy=-(lat-center.lat)*111195;const px=dx*Math.cos(rot)-dy*Math.sin(rot),py=dx*Math.sin(rot)+dy*Math.cos(rot);return [200+px*180/r,132+py*180/r*(v.tilt?.55:1)];};
  const path=(pts:[number,number][])=>pts.map((p,i)=>{const q=project(p[1],p[0]);return (i?'L':'M')+q.map(n=>n.toFixed(1)).join(' ')}).join(' ');
- const local=roads.filter(l=>l.coords.some(p=>Math.abs(p[1]-center.lat)<.05&&Math.abs(p[0]-center.lon)<.05));
+ const local=nearbyRoads(roads,center,r*2.1);
  const route=track.points.filter(p=>Math.abs(p.t-t)<180000||distance(center,p)<r*2).map(p=>[p.lon,p.lat] as [number,number]);
  const past=track.points.filter(p=>p.t<=t&&distance(center,p)<r*2).map(p=>[p.lon,p.lat] as [number,number]);if(s)past.push([s.lon,s.lat]);
  const grid=track.demo&&!roads.length?Array.from({length:9},(_,i)=>'<path d="M'+(i*50)+' 48 V218 M8 '+(48+i*22)+' H392" stroke="'+line+'" stroke-width="4"/>').join(''):'';
- map='<defs><clipPath id="mapclip"><rect x="8" y="48" width="384" height="168"/></clipPath></defs><rect x="8" y="48" width="384" height="168" rx="3" fill="'+bg+'"/><g clip-path="url(#mapclip)">'+grid+local.map(l=>'<path d="'+path(l.coords)+'" stroke="'+line+'" stroke-width="5" stroke-linejoin="round" fill="none"/>').join('')+'<path d="'+path(route)+'" stroke="'+S+'" stroke-width="4" stroke-dasharray="7 5" fill="none"/><path d="'+path(past)+'" stroke="'+P+'" stroke-width="5" stroke-linejoin="round" fill="none"/>'+(s?'<g transform="translate(200 132) rotate('+(v.heading?0:s.bearing??0)+')"><path d="M0 -13 L-9 10 L0 5 L9 10Z" fill="#fff" stroke="'+B+'" stroke-width="2"/></g>':'')+'<text x="17" y="208" font-size="10" fill="'+fg+'">'+(track.manualKeys?'TRAJETO ESTIMADO':track.demo?'MAPA DEMONSTRATIVO':roads.length?'Mapa local importado':'Traçado GPS · sem cartografia')+'</text><text x="380" y="63" text-anchor="end" font-size="11" fill="'+fg+'">'+(v.heading?'↑':'N ↑')+'</text></g>';
+ map='<defs><clipPath id="mapclip"><rect x="8" y="48" width="384" height="168"/></clipPath></defs><rect x="8" y="48" width="384" height="168" rx="3" fill="'+bg+'"/><g clip-path="url(#mapclip)">'+grid+local.map(l=>'<path d="'+path(l.coords)+'" stroke="'+line+'" stroke-width="'+roadWidth(l)+'" stroke-linejoin="round" fill="none"/>').join('')+'<path d="'+path(route)+'" stroke="'+S+'" stroke-width="4" stroke-dasharray="7 5" fill="none"/><path d="'+path(past)+'" stroke="'+P+'" stroke-width="5" stroke-linejoin="round" fill="none"/>'+roadLabels(local,project,fg,bg)+(s?'<g transform="translate(200 132) rotate('+(v.heading?0:s.bearing??0)+')"><path d="M0 -13 L-9 10 L0 5 L9 10Z" fill="#fff" stroke="'+B+'" stroke-width="2"/></g>':'')+'<text x="17" y="208" font-size="10" fill="'+fg+'">'+(track.manualKeys?'TRAJETO ESTIMADO':track.demo?'MAPA DEMONSTRATIVO':roads.some(l=>l.source==='osm')?'© OpenStreetMap · openstreetmap.org/copyright':roads.length?'Mapa local importado':'Traçado GPS · sem cartografia')+'</text><text x="380" y="63" text-anchor="end" font-size="11" fill="'+fg+'">'+(v.heading?'↑':'N ↑')+'</text></g>';
  }
- const speed=s?.speed===undefined?'—':Math.round(s.speed*3.6).toString();const street=s?.street??(s?'Via não identificada':track.manualKeys?'Sem dados manuais neste instante':'GPS indisponível');
+ const speed=s?.speed===undefined?'—':Math.round(s.speed*3.6).toString();const street=s?.street??nearestStreet(s,roads)??(s?'Via não identificada':track.manualKeys?'Sem dados manuais neste instante':'GPS indisponível');
  const analog=v.gauge==='analog'&&s?.speed!==undefined?'<path d="M274 38 A36 36 0 0 1 346 38" fill="none" stroke="'+S+'" stroke-width="3"/><path d="M310 38 l'+(29*Math.cos(Math.PI*(1-clamp(s.speed*3.6/100,0,1)))).toFixed(2)+' '+(-29*Math.sin(Math.PI*(1-clamp(s.speed*3.6/100,0,1)))).toFixed(2)+'" stroke="'+P+'" stroke-width="3"/>':'';
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><g transform="translate('+x+' '+y+') scale('+k+')" opacity="'+clamp(v.opacity,.15,1)+'" font-family="Arial,sans-serif"><rect width="'+w+'" height="'+h+'" rx="10" fill="'+B+'" fill-opacity="'+clamp((v.backgroundOpacity??100)/100,0,1)+'" stroke="'+S+'" stroke-width="2"/><rect x="0" y="10" width="4" height="'+(h-20)+'" fill="'+P+'"/><text x="15" y="34" fill="'+P+'" font-size="29" font-weight="bold">'+speed+'</text><text x="86" y="34" fill="'+S+'" font-size="13">km/h</text>'+analog+'<text x="385" y="24" fill="'+S+'" text-anchor="end" font-size="10">'+(track.manualKeys?'ESTIMADO · MANUAL':track.demo?'DEMONSTRAÇÃO':'GPS')+'</text>'+map+'<text x="15" y="'+(h-13)+'" fill="#fff" font-size="13">'+esc(street.slice(0,47))+'</text></g></svg>';
 }
