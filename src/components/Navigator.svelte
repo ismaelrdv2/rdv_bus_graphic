@@ -24,9 +24,9 @@
  async function downloadMap(){
   if(exporting||mapLoading||track.demo||(track.manualKeys&&!manualHasMap(track)))return;
   const tr=track,controller=new AbortController();mapRequest=controller;mapLoading=true;mapStatus='Buscando cartografia local…';
-  try{const result=await loadOsm(tr,()=>confirm('Consultar OpenStreetMap? Apenas recortes aproximados da região do percurso serão enviados ao servidor Overpass. O vídeo e o arquivo GPS não serão enviados.'),(n,total)=>{if(mapRequest===controller)mapStatus='Cartografia '+n+'/'+total+' regiões';},controller.signal);
+  try{const result=await loadOsm(tr,()=>confirm('Consultar OpenStreetMap? Apenas recortes aproximados da região do percurso serão enviados ao servidores Overpass principal ou Private.coffee. O vídeo e o arquivo GPS não serão enviados.'),(n,total)=>{if(mapRequest===controller)mapStatus='Cartografia '+n+'/'+total+' regiões';},controller.signal,message=>{if(mapRequest===controller)mapStatus=message;});
    if(mapRequest!==controller||tr!==track)return;roads=result.lines;mapName='OpenStreetMap · '+roads.length+' vias';mapStatus=result.partial?'Mapa parcial; tente novamente quando houver conexão.':'Mapa disponível localmente para reprodução e exportação.';
-  }catch(err){if(mapRequest===controller&&!controller.signal.aborted)mapStatus=String(err)+' · O traçado GPS continua disponível.';}
+  }catch(err){if(mapRequest===controller&&!controller.signal.aborted)mapStatus=(err instanceof Error?err.message:String(err))+' · O traçado GPS continua disponível.';}
   finally{if(mapRequest===controller){mapLoading=false;mapRequest=undefined;}}
  }
  let exportMode:'alpha'|'green'|'blue'|'black'='alpha',panel:'sync'|'visual'|'export'='sync',gpsAnchor=0;

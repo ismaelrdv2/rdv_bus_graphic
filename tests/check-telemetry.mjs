@@ -36,3 +36,11 @@ assert(m.frameSvg(track,0,view,fixture).includes('OpenStreetMap'));assert(m.fram
 const regs=osm.osmRegions(track);assert.equal(regs.length,1);assert(osm.osmQuery(regs[0]).includes('out tags geom'));assert.equal(osm.osmRegions(demo).length,0);assert.throws(()=>osm.parseOsm({remark:'timeout',elements:[]}));
 assert(ui.includes('Carregar mapa OpenStreetMap')&&ui.includes('void downloadMap()')&&ui.includes('mapLoading'));
 console.log('OSM: recortes limitados, geometria, nome de rua, atribuição SVG e carregamento: OK.');
+
+const servers=[];
+const region=regs[0];
+const fallback=await osm.requestOsmRegion(region,new AbortController().signal,()=>{},0,async(url)=>{servers.push(url);return servers.length===1?new Response('',{status:502}):new Response(JSON.stringify({elements:[{type:'way',id:8,tags:{name:'Via alternativa'},geometry:[{lat:0,lon:0},{lat:0,lon:.001}]}]}));});
+assert.equal(fallback.provider,1);assert.equal(fallback.lines[0].name,'Via alternativa');assert.equal(servers.length,2);assert(servers[1].includes('overpass.private.coffee'));
+let attempts=0;await assert.rejects(()=>osm.requestOsmRegion(region,new AbortController().signal,()=>{},0,async()=>{attempts++;return new Response('',{status:503});}),/Servidores de cartografia indisponíveis/);assert.equal(attempts,2);
+const aborted=new AbortController();aborted.abort();await assert.rejects(()=>osm.requestOsmRegion(region,aborted.signal,()=>{},0,async()=>{throw Error('não deve consultar');}),/cancelado/);
+console.log('OSM: fallback HTTP 502, limite de tentativas e cancelamento OK.');

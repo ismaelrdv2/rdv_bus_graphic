@@ -28,6 +28,48 @@ export function parseOsm(raw:unknown):MapLine[]{
  }
  return lines;
 }
+export const OSM_ENDPOINTS=[
+ 'https://overpass-api.de/api/interpreter',
+ 'https://overpass.private.coffee/api/interpreter'
+] as const;
+function waitRetry(signal:AbortSignal):Promise<void>{
+ return new Promise((resolve,reject)=>{
+  if(signal.aborted){reject(Error('Carregamento cancelado.'));return;}
+  const stop=()=>{clearTimeout(timer);signal.removeEventListener('abort',stop);reject(Error('Carregamento cancelado.'));};
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},1200);
+  signal.addEventListener('abort',stop,{once:true});
+ });
+}
+/** Uma tentativa por servidor; evita repetição agressiva quando há limite ou indisponibilidade. */
+export async function requestOsmRegion(region:Region,signal:AbortSignal,report:(message:string)=>void=()=>{},preferred=0,fetcher:typeof fetch=fetch):Promise<{lines:MapLine[];provider:number}>{
+ const failures:string[]=[];
+ const order=[preferred,1-preferred];
+ for(const [index,provider] of order.entries()){
+  if(signal.aborted)throw Error('Carregamento cancelado.');
+  if(index)await waitRetry(signal);
+  const endpoint=OSM_ENDPOINTS[provider],name=provider===0?'Overpass principal':'Overpass alternativo';
+  report(index?'Servidor indisponível. Tentando '+name+'…':'Consultando '+name+'…');
+  const controller=new AbortController(),cancel=()=>controller.abort();
+  signal.addEventListener('abort',cancel,{once:true});
+  if(signal.aborted)cancel();
+  const timer=setTimeout(cancel,40000);
+  try{
+   const res=await fetcher(endpoint,{method:'POST',body:new URLSearchParams({data:osmQuery(region)}),signal:controller.signal,credentials:'omit'});
+   if(!res.ok)throw Error('HTTP '+res.status);
+   const length=Number(res.headers.get('content-length')||0);
+   if(length>20000000)throw Error('Mapa acima do limite.');
+   const data=await res.text();if(data.length>20000000)throw Error('Mapa acima do limite.');
+   const lines=parseOsm(JSON.parse(data));
+   if(signal.aborted)throw Error('Carregamento cancelado.');
+   return {lines,provider};
+  }catch(e){
+   if(signal.aborted)throw Error('Carregamento cancelado.');
+   failures.push(name+': '+(controller.signal.aborted?'tempo limite':e instanceof Error?e.message:String(e)));
+  }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
+ }
+ throw Error('Servidores de cartografia indisponíveis ('+failures.join('; ')+'). Tente novamente mais tarde ou importe GeoJSON.');
+}
+
 type Entry={key:string;at:number;lines:MapLine[]};
 const ttl=30*86400000;
 function db():Promise<IDBDatabase>{return new Promise((ok,no)=>{const r=indexedDB.open('rdv-osm-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('regions',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}
@@ -37,23 +79,21 @@ async function cached(key:string):Promise<Entry|undefined>{
 async function remember(entry:Entry){
  let d:IDBDatabase|undefined;try{d=await db();await new Promise<void>((ok,no)=>{const tx=d!.transaction('regions','readwrite'),s=tx.objectStore('regions');s.put(entry);const req=s.openCursor();const keys:{key:string;at:number}[]=[];req.onsuccess=()=>{const c=req.result;if(c){keys.push({key:c.value.key,at:c.value.at});c.continue();}else for(const k of keys.sort((a,b)=>b.at-a.at).slice(24))s.delete(k.key);};tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error);});}catch{/* mapa permanece em memória */}finally{d?.close();}
 }
-export async function loadOsm(track:Track,authorize:()=>boolean,progress:(done:number,total:number)=>void,signal:AbortSignal):Promise<{lines:MapLine[];partial:boolean}>{
+export async function loadOsm(track:Track,authorize:()=>boolean,progress:(done:number,total:number)=>void,signal:AbortSignal,report:(message:string)=>void=()=>{}):Promise<{lines:MapLine[];partial:boolean}>{
  const regions=osmRegions(track);if(!regions.length)throw Error('Importe GPS real com coordenadas válidas.');
  const entries=await Promise.all(regions.map(r=>cached(r.key)));
- let online=entries.some(e=>!e||Date.now()-e.at>ttl)&&authorize(),partial=false,vertices=0,reason='';
+ let online=entries.some(e=>!e||Date.now()-e.at>ttl)&&authorize(),partial=false,vertices=0,reason='',preferred=0;
  const merged=new Map<number,MapLine>();
  for(let i=0;i<regions.length;i++){
   if(signal.aborted)throw Error('Carregamento cancelado.');
   let entry=entries[i];
   if(!entry||Date.now()-entry.at>ttl){
    if(online){
-    const controller=new AbortController(),cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});const timeout=setTimeout(cancel,40000);
     try{
-     const res=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:osmQuery(regions[i])}),signal:controller.signal,credentials:'omit'});
-     if(!res.ok)throw Error('Overpass HTTP '+res.status);
-     const data=await res.text();if(data.length>20000000)throw Error('Mapa acima do limite.');
-     entry={key:regions[i].key,at:Date.now(),lines:parseOsm(JSON.parse(data))};await remember(entry);
-    }catch(e){if(signal.aborted)throw e;online=false;partial=true;reason=String(e);}finally{clearTimeout(timeout);signal.removeEventListener('abort',cancel);}
+     const result=await requestOsmRegion(regions[i],signal,report,preferred);
+     preferred=result.provider;
+     entry={key:regions[i].key,at:Date.now(),lines:result.lines};await remember(entry);
+    }catch(e){if(signal.aborted)throw e;online=false;partial=true;reason=e instanceof Error?e.message:String(e);}
    }else if(!entry){partial=true;}
   }
   if(entry)for(const line of entry.lines){if(line.osmId!==undefined&&!merged.has(line.osmId)){vertices+=line.coords.length;if(vertices>300000)throw Error('Cartografia excede limite de memória desta alpha.');merged.set(line.osmId,line);}}
