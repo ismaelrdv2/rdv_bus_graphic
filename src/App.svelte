@@ -14,7 +14,7 @@
   import ScenePreview from './components/ScenePreview.svelte';
   import { copyLocation, removeExtraLocation, duplicateElement, makeElement, newProject } from './lib/templates';
   import { APP_VERSION } from './lib/types';
-  import { clamp, exportFrameTime, editingPreviewTime } from './lib/timing';
+  import { clamp, exportFrameTime, editingPreviewTime, normalizeDuration, videoFrameCount } from './lib/timing';
   import { isBar, isBottomBar, PORTRAIT_BAR_HEIGHT, isCompactCartela, standardizeCard, CREDIT_CARD_HEIGHT } from './lib/geometry';
   import { FALLBACK_FONTS, fontStack, normalizeFontName } from './lib/fonts';
   import { getSystemFontFamilies } from './lib/systemFonts';
@@ -33,13 +33,13 @@
     if(isTauri()){const path=await nativeSave({defaultPath:joinOutputPath(await getOutputDirectory(),name)});if(path)await writeTextFile(path,content);}
     else{const u=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}
   }
-  async function renderNavigator(width:number,height:number,duration:number,fps:30|60,render:(t:number)=>string,progress:(n:number,total:number)=>void,cancel:()=>boolean,mode:'alpha'|'webm'|'green'|'blue'|'black'):Promise<string>{
+  async function renderNavigator(width:number,height:number,duration:number,fps:30|60,render:(t:number)=>string,progress:(n:number,total:number)=>void,cancel:()=>boolean,mode:'alpha'|'webm'|'mkv'|'prores'|'green'|'blue'|'black'):Promise<string>{
     if(!isTauri())throw Error('Disponível no Desktop nativo.');
-    const ext=mode==='alpha'?'mov':mode==='webm'?'webm':'mp4';const path=await nativeSave({defaultPath:joinOutputPath(await getOutputDirectory(),'RDV_Navigator.'+ext),filters:[{name:mode==='alpha'?'QuickTime Animation':mode==='webm'?'WebM VP9 alfa':'MP4 H.264',extensions:[ext]}]});
+    const ext=mode==='alpha'||mode==='prores'?'mov':mode==='webm'?'webm':mode==='mkv'?'mkv':'mp4';const path=await nativeSave({defaultPath:joinOutputPath(await getOutputDirectory(),'RDV_Navigator.'+ext),filters:[{name:mode==='alpha'?'QuickTime Animation':mode==='webm'?'WebM VP9 alfa':mode==='mkv'?'MKV FFV1':mode==='prores'?'ProRes 4444':'MP4 H.264',extensions:[ext]}]});
     if(!path)return 'Exportação cancelada.';
-    const frames=Math.ceil(duration*fps);if(frames<1||frames>216000)throw Error('Duração de exportação inválida.');
+    const frames=videoFrameCount(duration,fps,'ceil');
     const canvas=document.createElement('canvas');let job:string|undefined;
-    try{await setProductionAwake(true);job=await beginVideo(path,width,height,fps,frames,mode==='alpha'?'mov-qtrle':mode==='webm'?'webm-vp9':'mp4-h264');for(let i=0;i<frames;i++){if(cancel())throw Error('Exportação cancelada.');const png=await svgToPngBase64(render(i/fps),width,height,canvas,1,mode==='alpha'||mode==='webm'?'transparent':mode);await pushVideoFrame(job,png);progress(i+1,frames);}if(cancel())throw Error('Exportação cancelada.');const result=await finishVideo(job);job=undefined;return result;}finally{if(job)await cancelVideo(job).catch(()=>{});await setProductionAwake(false);}
+    try{await setProductionAwake(true);job=await beginVideo(path,width,height,fps,frames,mode==='alpha'?'mov-qtrle':mode==='webm'?'webm-vp9':mode==='mkv'?'mkv-ffv1':mode==='prores'?'mov-prores':'mp4-h264');for(let i=0;i<frames;i++){if(cancel())throw Error('Exportação cancelada.');const png=await svgToPngBase64(render(i/fps),width,height,canvas,1,mode==='alpha'||mode==='webm'||mode==='mkv'||mode==='prores'?'transparent':mode);await pushVideoFrame(job,png);progress(i+1,frames);if(i%8===0)await new Promise<void>(resolve=>setTimeout(resolve,0));}if(cancel())throw Error('Exportação cancelada.');const result=await finishVideo(job);job=undefined;return result;}finally{if(job)await cancelVideo(job).catch(()=>{});await setProductionAwake(false);}
   }
   let project: RDVProject = loadAutosave();
   let editorEntered=false,hasResume=hasAutosave(),startupError='';
@@ -373,11 +373,10 @@
     ];
     if (!needed.length) return;
     const seconds = Math.ceil(Math.max(...needed) * 10) / 10;
-    if(selectedId)changeElement(selectedId,element=>({...element,productionDuration:Math.min(60,seconds)}));
-    else applyChange({ ...project, canvas: { ...project.canvas, duration: Math.min(30, seconds) } });
+    if(selectedId)changeElement(selectedId,element=>({...element,productionDuration:normalizeDuration(seconds)}));
+    else applyChange({ ...project, canvas: { ...project.canvas, duration: normalizeDuration(seconds) } });
     showEditingFrame();
-    notify(seconds > 30 ? `Rolagem requer aproximadamente ${seconds.toFixed(1)} s. Esta alpha limita a duração a 30 s.`
-      : `Duração ajustada para ${seconds.toFixed(1)} s, incluindo entrada e saída.`, seconds > 30 ? 'info' : 'success');
+    notify(`Duração ajustada para ${seconds.toFixed(1)} s, incluindo entrada e saída.`, 'success');
   }
 
   function updateFreeTextCaption(index: number, value: string): void {
@@ -533,7 +532,7 @@
   function updateSelectedProductionDuration(seconds:number):void {
     if(!selectedId||exportingVideo)return;
     changeElement(selectedId,element=>({...element,
-      productionDuration:Math.max(1,Math.min(60,Number.isFinite(seconds)?seconds:5.3))}));
+      productionDuration:normalizeDuration(seconds)}));
     showEditingFrame();
   }
   function updateSelectedProductionIncluded(value:boolean):void {
@@ -591,7 +590,7 @@
     wizardCreditType='film';chooseWizardElement('credit',false);
   }
   function snapshotForElement(element:HudElement):RDVProject {
-    const duration=Math.max(1,Math.min(60,element.productionDuration??project.canvas.duration));
+    const duration=normalizeDuration(element.productionDuration??project.canvas.duration);
     return {...project,canvas:{...project.canvas,duration},
       elements:[{...element,visible:true}]};
   }
@@ -757,8 +756,7 @@
 
   /** Renderiza uma única categoria, sem mexer no restante do projeto salvo. */
   async function renderVideoFile(snapshot:RDVProject,output:string):Promise<number> {
-    const frames=Math.round(snapshot.canvas.duration*snapshot.canvas.fps);
-    if(frames<1||frames>1800)throw new Error('Duração individual excede o limite de 1.800 quadros para esta resolução/FPS.');
+    const frames=videoFrameCount(snapshot.canvas.duration,snapshot.canvas.fps);
     const effectiveBackground:ExportBackground=videoFormat==='mp4-h264'&&exportBackground==='transparent'?'green':exportBackground;
     renderingProject=snapshot;exportTime=0;
     await tick();
@@ -778,6 +776,7 @@
           (batchCurrent+(index+1)/frames)/batchCount:(index+1)/frames;
         if(index%8===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
       }
+      if(cancelRequested)throw new Error('Produção cancelada.');
       await finishVideo(jobId);
       return frames;
     } catch(error) {
@@ -828,8 +827,7 @@
     if(list.length>24)return notify('Máximo de 24 vídeos por produção.','error');
     const preset=VIDEO_FORMATS.find(item=>item.value===videoFormat)??VIDEO_FORMATS[0];
     for(const item of list){
-      if(Math.round((item.element.productionDuration??project.canvas.duration)*project.canvas.fps)>1800)
-        return notify('A categoria '+item.element.title+' excede 1.800 quadros; reduza a duração ou FPS.','error');
+      try{videoFrameCount(item.element.productionDuration??project.canvas.duration,project.canvas.fps);}catch(error){return notify('Duração inválida na categoria '+item.element.title+': '+String(error),'error');}
     }
     const safeProject=project.name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,60)||'RDV_Bus';
     let zipPath:string|null;
@@ -1070,7 +1068,7 @@
             <option value="30">30 FPS</option><option value="60">60 FPS</option>
           </select>
           <label for="production-duration">Duração da categoria selecionada (segundos)</label>
-          <input id="production-duration" type="number" min="1" max="60" step="0.1"
+          <input id="production-duration" type="number" min="1" step="0.1"
             value={selected?.productionDuration??project.canvas.duration}
             disabled={exportingVideo} on:change={event=>selected?updateSelectedProductionDuration(Number(event.currentTarget.value)):changeCanvas('duration',Number(event.currentTarget.value))}/>
         </div>

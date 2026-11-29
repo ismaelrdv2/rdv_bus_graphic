@@ -1,5 +1,10 @@
 # Histórico de alterações — RDV Bus Studio
 
+## [0.1.0-alpha.9.3.33] — Desktop sem limite artificial de duração
+- Navigator, produção individual, ZIP e Kdenlive sem teto fixo de quadros ou duração; contadores nativos de 64 bits.
+- Durações longas preservadas ao salvar e reabrir projetos. Navigator recebe também MKV FFV1 e MOV ProRes 4444.
+- Verificação periódica de espaço livre no volume de saída, reserva de 64 MiB; processamento quadro a quadro e cancelamento mantidos.
+
 ## [0.1.0-alpha.9.3.32] — WebM no Navigator
 - Seleção WebM VP9 com alfa no Navigator, via codificador FFmpeg já existente.
 - WebM aceita até 30 minutos a 30/60 FPS; transparência com subamostragem 4:2:0.

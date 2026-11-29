@@ -163,7 +163,7 @@
     <section class="property-section"><h3>Conteúdo do elemento</h3>
       <div class="production-category-settings">
         <label class="field"><span>Duração do vídeo desta categoria (segundos)</span>
-          <input type="number" min="1" max="60" step="0.1"
+          <input type="number" min="1" step="0.1"
             value={selected.productionDuration??project.canvas.duration}
             on:change={event=>onProductionDuration(Number(event.currentTarget.value))}/>
         </label>
@@ -513,7 +513,7 @@
           </div>
           <label class="field"><span>Distância entre repetições (px)</span><input type="number" min="0" max="1000" step="10" value={richText.scrollGap} on:change={(event)=>onRichText('scrollGap', Number(event.currentTarget.value))}/></label>
           <button type="button" class="button secondary-button fill" on:click={onFitScrollDuration}>Ajustar duração para completar a rolagem</button>
-          <p class="inspector-hint">Velocidade em px/s e repetições, como no RDV Bus 0.14. O botão ajusta a duração global da composição (até 30 segundos), incluindo entrada e saída.</p>
+          <p class="inspector-hint">Velocidade em px/s e repetições, como no RDV Bus 0.14. O botão ajusta a duração global da composição, incluindo entrada e saída.</p>
         </div>
       {/if}
     </section>

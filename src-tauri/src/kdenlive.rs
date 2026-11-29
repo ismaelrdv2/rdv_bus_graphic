@@ -6,7 +6,7 @@ fn escape_mlt_xml(value: &str) -> String {
         .replace('"', "&quot;").replace('\'', "&apos;")
 }
 
-fn kdenlive_clip_xml(video: &Path, width: u32, height: u32, fps: u32, frames: u32) -> String {
+fn kdenlive_clip_xml(video: &Path, width: u32, height: u32, fps: u32, frames: u64) -> String {
     let parent = escape_mlt_xml(&video.parent().unwrap_or(Path::new(".")).to_string_lossy());
     let resource = escape_mlt_xml(&video.to_string_lossy());
     let name = escape_mlt_xml(&video.file_name().unwrap_or_else(|| std::ffi::OsStr::new("")).to_string_lossy());
@@ -31,11 +31,11 @@ fn kdenlive_clip_xml(video: &Path, width: u32, height: u32, fps: u32, frames: u3
 }
 
 pub fn prepare_clip(
-    path: String, width: u32, height: u32, fps: u32, frames: u32, background: String
+    path: String, width: u32, height: u32, fps: u32, frames: u64, background: String
 ) -> Result<String, String> {
     if !((width == 1920 && height == 1080) || (width == 1080 && height == 1920))
-        || !(fps == 30 || fps == 60) || !(1..=1800).contains(&frames) {
-        return Err("Perfil Kdenlive inválido: Full HD, 30/60 FPS, 1 a 1800 quadros.".into());
+        || !(fps == 30 || fps == 60) || frames == 0 {
+        return Err("Perfil Kdenlive inválido: Full HD, 30/60 FPS e quantidade positiva de quadros.".into());
     }
     if !matches!(background.as_str(), "transparent" | "green" | "blue" | "black") {
         return Err("Fundo de exportação não reconhecido.".into());
@@ -118,6 +118,17 @@ mod kdenlive_tests {
         assert!(Path::new(&second).is_file());
         assert!(Path::new(&first.replace(".mlt", "-LEIA-ME.txt")).is_file());
         fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn long_clip_has_no_artificial_frame_limit() {
+        let dir = std::env::temp_dir().join(format!("rdv-long-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("long.webm");
+        fs::write(&video,b"test").unwrap();
+        let frames=432000u64; // 2h at 60fps
+        let clip=prepare_clip(video.to_string_lossy().into_owned(),1920,1080,60,frames,"transparent".into()).unwrap();
+        assert!(fs::read_to_string(clip).unwrap().contains("out=\"431999\""));
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn portrait_profile() {

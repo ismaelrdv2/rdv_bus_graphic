@@ -45,3 +45,13 @@ export function editingPreviewTime(duration:number):number{
   const d=Number.isFinite(duration)&&duration>0?duration:5.3;
   return Math.max(Math.min(.8,d*.65),Math.min(2.5,d/2));
 }
+
+/** Only numeric representation limits apply; no application duration ceiling. */
+export function normalizeDuration(value:unknown,fallback=5.3):number {
+  return typeof value==='number'&&Number.isFinite(value)&&Number.isSafeInteger(Math.ceil(value*60))?Math.max(1,value):fallback;
+}
+export function videoFrameCount(duration:number,fps:number,rounding:'ceil'|'round'='round'):number {
+  const frames=rounding==='ceil'?Math.ceil(duration*fps):Math.round(duration*fps);
+  if(!Number.isFinite(duration)||duration<=0||!(fps===30||fps===60)||!Number.isSafeInteger(frames)||frames<1)throw new Error('Duração ou FPS inválidos para exportação.');
+  return frames;
+}

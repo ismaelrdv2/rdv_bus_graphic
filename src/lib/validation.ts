@@ -3,7 +3,7 @@ import { MAX_ELEMENTS, SCHEMA_VERSION } from './types';
 import { KINDS } from './templates';
 import { BRAND } from './brand';
 import { DEFAULT_COLORS, DEFAULT_PALETTE, PALETTE_PRESETS, parseColor } from './palette';
-import { clamp } from './timing';
+import { clamp, normalizeDuration } from './timing';
 import { normalizeFontName } from './fonts';
 import { PORTRAIT_BAR_HEIGHT } from './geometry';
 import { DEFAULT_RICH_TEXT } from './richtext';
@@ -79,7 +79,7 @@ export function validateProject(raw: unknown): RDVProject {
       ...(Object.keys(formats).length ? { textFormatting: formats } : {}),
       ...(technicalCaptions ? { technicalCaptions } : {}),
       productionDuration: typeof item.productionDuration==='number'&&Number.isFinite(item.productionDuration)?
-        clamp(item.productionDuration,1,60):undefined,
+        normalizeDuration(item.productionDuration):undefined,
       productionIncluded:item.productionIncluded!==false,
       ...(item.kind==='credit'&&item.productionRole==='photoCredit'?{productionRole:'photoCredit' as const}:{}),
       ...(Object.keys(validTextRoles).length ? { textColors: validTextRoles } : {}),
@@ -164,7 +164,7 @@ export function validateProject(raw: unknown): RDVProject {
     canvas: {
       width: canvasWidth, height: canvasHeight, // Full HD horizontal ou vertical.
       fps: canvas.fps === 30 ? 30 : 60,
-      duration: safeNumber(canvas.duration, 5.3, 1, 30),
+      duration: normalizeDuration(canvas.duration),
     },
     palette,
     elements,

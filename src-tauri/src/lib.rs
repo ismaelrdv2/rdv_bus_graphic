@@ -37,8 +37,8 @@ struct VideoJob {
     output: PathBuf,
     child: Child,
     input: Option<ChildStdin>,
-    expected: u32,
-    written: u32,
+    expected: u64,
+    written: u64,
 }
 
 mod ffmpeg_runtime;
@@ -54,6 +54,17 @@ fn ffmpeg_command(app:&tauri::AppHandle)->Command{
         if candidate.is_file(){return Command::new(candidate);}
     }
     ffmpeg_runtime::host_command(ffmpeg_runtime::system_ffmpeg())
+}
+
+// Check actual free space, not total duration or video size. Keep a small reserve
+// for filesystem metadata and container finalization.
+fn check_output_space(output: &Path) -> Result<(), String> {
+    let dir = output.parent().ok_or("Pasta de saída inválida")?;
+    let free = fs2::available_space(dir).map_err(|e| format!("Não foi possível verificar o espaço em disco: {e}"))?;
+    if free < 64 * 1024 * 1024 {
+        return Err("Espaço livre insuficiente no disco de saída (reserva de 64 MiB).".into());
+    }
+    Ok(())
 }
 
 fn encoder_args(format: &str) -> Option<(&'static str, Vec<&'static str>)> {
@@ -79,13 +90,12 @@ fn video_begin(
     width: u32,
     height: u32,
     fps: u32,
-    frames: u32,
+    frames: u64,
     format: String,
 ) -> Result<String, String> {
-    let max_frames=if format=="webm-vp9" {fps.saturating_mul(1800)} else {1800};
     if !((width == 1920 && height == 1080) || (width == 1080 && height == 1920))
         || !(fps == 30 || fps == 60)
-        || !(1..=max_frames).contains(&frames)
+        || frames == 0
     {
         return Err("Resolução, FPS ou quantidade de quadros não suportados".into());
     }
@@ -97,6 +107,7 @@ fn video_begin(
     if output.file_name().is_none() || output.parent().is_none() || !output.parent().unwrap().exists() {
         return Err("Escolha uma pasta de saída existente".into());
     }
+    check_output_space(&output)?;
     let mut active = lock_state(&state)?;
     if active.is_some() {
         return Err("Já existe uma exportação de vídeo em andamento".into());
@@ -126,6 +137,7 @@ fn video_frame(state: State<'_, VideoState>, job_id: String, data: String) -> Re
     let job = active.as_mut().ok_or("Não há vídeo em execução")?;
     if job.id != job_id { return Err("Trabalho de exportação desconhecido".into()); }
     if job.written >= job.expected { return Err("Quantidade máxima de quadros excedida".into()); }
+    if job.written % 60 == 0 { check_output_space(&job.output)?; }
     // Proteção de memória para frames recebidos via IPC.
     if data.len() > 32_000_000 { return Err("Quadro PNG grande demais".into()); }
     let bytes = BASE64.decode(data).map_err(|e| format!("Quadro inválido: {e}"))?;
@@ -227,7 +239,7 @@ async fn production_bundle_zip(stage:String,output:String,files:Vec<String>)->Re
 
 #[tauri::command]
 fn kdenlive_prepare_clip(
-    path: String, width: u32, height: u32, fps: u32, frames: u32, background: String
+    path: String, width: u32, height: u32, fps: u32, frames: u64, background: String
 ) -> Result<String, String> {
     kdenlive::prepare_clip(path, width, height, fps, frames, background)
 }
