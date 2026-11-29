@@ -39,3 +39,9 @@ export function exportFrameTime(index: number, frameCount: number, duration: num
   if (frameCount <= 1) return 0;
   return clamp(index / (frameCount - 1), 0, 1) * duration;
 }
+
+/** Quadro estável após entrada e antes da saída, inclusive em clipes de 1 s. */
+export function editingPreviewTime(duration:number):number{
+  const d=Number.isFinite(duration)&&duration>0?duration:5.3;
+  return Math.max(Math.min(.8,d*.65),Math.min(2.5,d/2));
+}

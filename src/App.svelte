@@ -14,7 +14,7 @@
   import ScenePreview from './components/ScenePreview.svelte';
   import { copyLocation, removeExtraLocation, duplicateElement, makeElement, newProject } from './lib/templates';
   import { APP_VERSION } from './lib/types';
-  import { clamp, exportFrameTime } from './lib/timing';
+  import { clamp, exportFrameTime, editingPreviewTime } from './lib/timing';
   import { isBar, isBottomBar, PORTRAIT_BAR_HEIGHT, isCompactCartela, standardizeCard, CREDIT_CARD_HEIGHT } from './lib/geometry';
   import { FALLBACK_FONTS, fontStack, normalizeFontName } from './lib/fonts';
   import { getSystemFontFamilies } from './lib/systemFonts';
@@ -44,7 +44,7 @@
   let project: RDVProject = loadAutosave();
   let editorEntered=false,hasResume=hasAutosave(),startupError='';
   let selectedId: string | null = project.elements[0]?.id || null;
-  let time = 1.65;
+  let time = editingPreviewTime(project.elements[0]?.productionDuration??project.canvas.duration);
   let playing = false;
   let lastFrame: number | null = null;
   let frameHandle: number | null = null;
@@ -116,6 +116,10 @@
     }) });
   }
 
+  function showEditingFrame(): void {
+    stopPlayback();
+    time=editingPreviewTime(project.elements.find(el=>el.id===selectedId)?.productionDuration??project.canvas.duration);
+  }
   function addElement(kind: ElementKind): void {
     if (project.elements.length >= MAX_ELEMENTS) return notify(`Limite de ${MAX_ELEMENTS} elementos atingido.`, 'error');
     const previous=kind==='location'?project.elements.filter(el=>el.kind==='location').at(-1):undefined;
@@ -123,7 +127,7 @@
       const element=copyLocation(previous);
       applyChange({...project,elements:[...project.elements,element]});
       selectedId=element.id;
-      time=Math.min(1.65,(element.productionDuration??project.canvas.duration)/2);
+      showEditingFrame();
       notify('Novo local criado a partir do anterior.', 'success');
       return;
     }
@@ -140,7 +144,7 @@
     }
     applyChange({ ...project, elements: [...project.elements, element] });
     selectedId = element.id;
-    time = Math.min(1.65, project.canvas.duration / 2);
+    showEditingFrame();
     notify(`${element.title} adicionado ao projeto.`, 'success');
   }
 
@@ -371,6 +375,7 @@
     const seconds = Math.ceil(Math.max(...needed) * 10) / 10;
     if(selectedId)changeElement(selectedId,element=>({...element,productionDuration:Math.min(60,seconds)}));
     else applyChange({ ...project, canvas: { ...project.canvas, duration: Math.min(30, seconds) } });
+    showEditingFrame();
     notify(seconds > 30 ? `Rolagem requer aproximadamente ${seconds.toFixed(1)} s. Esta alpha limita a duração a 30 s.`
       : `Duração ajustada para ${seconds.toFixed(1)} s, incluindo entrada e saída.`, seconds > 30 ? 'info' : 'success');
   }
@@ -460,7 +465,7 @@
     const target=project.elements.find(el=>el.id===id);
     if(!target)return;
     stopPlayback();productionMode='manual';selectedId=id;
-    time=Math.min(1.65,(target.productionDuration??project.canvas.duration)/2);
+    showEditingFrame();
   }
   function selectManualCategory(kind:ElementKind):void {
     if(exportingVideo)return;
@@ -475,8 +480,7 @@
   function selectManualCredit(photo:boolean):void {
     if(exportingVideo)return;
     productionMode='manual';chooseWizardElement('credit',photo);
-    const target=project.elements.find(el=>el.id===selectedId);
-    time=Math.min(1.65,(target?.productionDuration??project.canvas.duration)/2);
+    showEditingFrame();
   }
 
   function moveElement(id: string, x: number, y: number): void {
@@ -492,6 +496,7 @@
     const copy = duplicateElement(selected);
     applyChange({ ...project, elements: [...project.elements, copy] });
     selectedId = copy.id;
+    showEditingFrame();
     notify('Elemento duplicado.', 'success');
   }
 
@@ -501,6 +506,7 @@
     const removedId = selectedId;
     applyChange({ ...project, elements: project.elements.filter(element => element.id !== removedId) });
     selectedId = project.elements.at(-1)?.id ?? null;
+    showEditingFrame();
     notify('Elemento excluído.', 'success');
   }
 
@@ -528,6 +534,7 @@
     if(!selectedId||exportingVideo)return;
     changeElement(selectedId,element=>({...element,
       productionDuration:Math.max(1,Math.min(60,Number.isFinite(seconds)?seconds:5.3))}));
+    showEditingFrame();
   }
   function updateSelectedProductionIncluded(value:boolean):void {
     if(!selectedId||exportingVideo)return;
@@ -555,7 +562,7 @@
         fields:{...target.fields,heading:'CRÉDITO FOTOGRÁFICO',line1:'Fotografia',line2:'RDV Bus'}};
       applyChange({...project,elements:[...project.elements,target]});
     }
-    selectedId=target.id;stopPlayback();
+    selectedId=target.id;showEditingFrame();
   }
   function goWizardStep(index:number):void {
     if(exportingVideo)return;
@@ -575,7 +582,7 @@
   function deleteWizardLocation():void {
     if(exportingVideo||!selectedId)return;
     if(!confirm('Excluir este local adicional? Os demais locais serão mantidos.'))return;
-    try{const result=removeExtraLocation(project.elements,selectedId);stopPlayback();applyChange({...project,elements:result.elements});selectedId=result.selectedId;notify('Local adicional excluído.','success');}catch(error){notify(String(error),'error');}
+    try{const result=removeExtraLocation(project.elements,selectedId);stopPlayback();applyChange({...project,elements:result.elements});selectedId=result.selectedId;showEditingFrame();notify('Local adicional excluído.','success');}catch(error){notify(String(error),'error');}
   }
   function choosePhotoWizard():void {
     wizardCreditType='photo';chooseWizardElement('credit',true);
@@ -634,7 +641,7 @@
     const numericValue = Number(value);
     const adjusted = key === 'fps' ? (numericValue === 30 ? 30 : 60) : Math.round(clamp(numericValue, 1, 30) * 10) / 10;
     applyChange({ ...project, canvas: { ...project.canvas, [key]: adjusted } });
-    time = clamp(time, 0, project.canvas.duration);
+    if(key==='duration')showEditingFrame();
   }
 
   function animationFrame(timestamp: number): void {
@@ -675,12 +682,12 @@
   }
   function enterNew(format:'landscape'|'portrait',mode:'manual'|'wizard'){
     if(hasResume&&!confirm('Criar novo projeto? O último salvamento automático será substituído. Salve o projeto anterior em JSON antes, se desejar preservá-lo.'))return;
-    stopPlayback();project=newProject();selectedId=project.elements[0]?.id||null;time=0;productionMode='manual';
+    stopPlayback();project=newProject();selectedId=project.elements[0]?.id||null;productionMode='manual';
     changeCanvas('orientation',format);
-    if(mode==='wizard')startWizard();
+    if(mode==='wizard')startWizard();else showEditingFrame();
     editorEntered=true;hasResume=true;startupError='';notify('Novo projeto criado.','success');
   }
-  function resumeProject(){if(hasResume){restoreMode();editorEntered=true;startupError='';}}
+  function resumeProject(){if(hasResume){restoreMode();showEditingFrame();editorEntered=true;startupError='';}}
   function resetProject(): void {
     if(exportingVideo)return;
     stopPlayback();project={...project,productionMode};hasResume=true;editorEntered=false;startupError='';
@@ -702,7 +709,7 @@
     stopPlayback();
     project = loaded;
     selectedId = loaded.elements[0]?.id || null;
-    time = Math.min(1.65, loaded.canvas.duration / 2);
+    showEditingFrame();
     restoreMode();editorEntered=true;hasResume=true;startupError='';
     notify('Projeto carregado com sucesso.', 'success');
   }
@@ -960,7 +967,7 @@
             {#if WIZARD_STEPS[wizardIndex].kind==='location'}
               {#each project.elements.filter(el=>el.kind==='location') as place,i}
                 <button class="button secondary-button" class:active-wizard-item={selectedId===place.id}
-                  on:click={()=>selectedId=place.id}>Local {i+1}</button>
+                  on:click={()=>{selectedId=place.id;showEditingFrame();}}>Local {i+1}</button>
               {/each}
               <button class="button secondary-button" on:click={addWizardLocation}>+ Adicionar local</button>
               {#if project.elements.filter(el=>el.kind==='location').findIndex(el=>el.id===selectedId)>0}<button class="button secondary-button location-delete" disabled={exportingVideo} on:click={deleteWizardLocation}>Excluir local</button>{/if}
