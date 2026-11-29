@@ -1,7 +1,7 @@
 {
   "name": "rdv-bus",
   "private": true,
-  "version": "0.1.0-alpha.9.3.26",
+  "version": "0.1.0-alpha.9.3.31",
   "type": "module",
   "description": "RDV Bus Studio — editor de HUDs para vídeos de ônibus",
   "scripts": {
@@ -17,12 +17,14 @@
     "desktop:build:windows": "tauri build --bundles nsis",
     "test:updates": "node tests/check-updates.mjs && node tests/check-release-publication.mjs",
     "test:consolidation": "node tests/check-free-text-consolidation.mjs",
-    "test:export": "node tests/check-export-modes.mjs && node tests/check-kdenlive.mjs && node tests/check-production-panel.mjs && node tests/check-batch-production.mjs && node tests/check-all-category-side.mjs && node tests/check-telemetry.mjs && node tests/check-location-copy.mjs && node tests/check-studio-cartela.mjs && node tests/check-background-opacity.mjs && node tests/check-category-workspace.mjs && node tests/check-project-home.mjs && node tests/check-editing-preview.mjs"
+    "test:export": "node tests/check-export-modes.mjs && node tests/check-kdenlive.mjs && node tests/check-production-panel.mjs && node tests/check-batch-production.mjs && node tests/check-all-category-side.mjs && node tests/check-telemetry.mjs && node tests/check-location-copy.mjs && node tests/check-studio-cartela.mjs && node tests/check-background-opacity.mjs && node tests/check-category-workspace.mjs && node tests/check-project-home.mjs && node tests/check-editing-preview.mjs && node tests/check-openfreemap.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.8.3",
-    "@tauri-apps/plugin-fs": "^2.7.1"
+    "@tauri-apps/plugin-fs": "^2.7.1",
+    "@mapbox/vector-tile": "2.0.4",
+    "pbf": "4.0.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

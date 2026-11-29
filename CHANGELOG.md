@@ -1,5 +1,9 @@
 # Histórico de alterações — RDV Bus Studio
 
+## [0.1.0-alpha.9.3.31] — OpenFreeMap
+- Cartografia online vetorial independente do Overpass; nomes e vias no minimapa e na exportação.
+- Diagnóstico de HTTP, tempo limite e carregamento parcial; GeoJSON continua opcional.
+
 ## [0.1.0-alpha.9.3.26] — Abertura e projetos
 
 - Tela de abertura com arte RDV Bus Studio e RDV Software aprovada e entrada responsiva.
