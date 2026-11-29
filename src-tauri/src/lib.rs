@@ -82,9 +82,10 @@ fn video_begin(
     frames: u32,
     format: String,
 ) -> Result<String, String> {
+    let max_frames=if format=="webm-vp9" {fps.saturating_mul(1800)} else {1800};
     if !((width == 1920 && height == 1080) || (width == 1080 && height == 1920))
         || !(fps == 30 || fps == 60)
-        || !(1..=1800).contains(&frames)
+        || !(1..=max_frames).contains(&frames)
     {
         return Err("Resolução, FPS ou quantidade de quadros não suportados".into());
     }

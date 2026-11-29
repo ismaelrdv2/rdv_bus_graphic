@@ -1,5 +1,9 @@
 # Histórico de alterações — RDV Bus Studio
 
+## [0.1.0-alpha.9.3.32] — WebM no Navigator
+- Seleção WebM VP9 com alfa no Navigator, via codificador FFmpeg já existente.
+- WebM aceita até 30 minutos a 30/60 FPS; transparência com subamostragem 4:2:0.
+
 ## [0.1.0-alpha.9.3.31] — OpenFreeMap
 - Cartografia online vetorial independente do Overpass; nomes e vias no minimapa e na exportação.
 - Diagnóstico de HTTP, tempo limite e carregamento parcial; GeoJSON continua opcional.

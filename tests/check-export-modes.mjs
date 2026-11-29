@@ -18,3 +18,9 @@ assert(app.includes('value="green"') && app.includes('value="blue"'), 'Opções 
 assert(app.includes("disabled={videoFormat==='mp4-h264'}"), 'MP4 não deve permitir alfa');
 assert(app.includes('effectiveBackground'), 'MP4 deve ter fundo opaco mesmo durante troca de preset');
 console.log('Contratos da exportação Desktop (alfa nativo e MP4/Chroma Key): OK.');
+
+const navigator=readFileSync(new URL('../src/components/Navigator.svelte',import.meta.url),'utf8');
+assert(navigator.includes('option value="webm"'));
+assert(app.includes("mode==='webm'?'webm-vp9'"));
+assert(native.includes('fps.saturating_mul(1800)'));
+console.log('Navigator: WebM VP9 alpha e duração longa OK.');

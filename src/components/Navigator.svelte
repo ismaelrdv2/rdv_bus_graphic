@@ -9,7 +9,7 @@
  let productionProgress=0;
  export let onClose:()=>void;
  export let saveText:(name:string,content:string,mime:string)=>Promise<void>;
- export let renderVideo:(width:number,height:number,duration:number,fps:30|60,render:(t:number)=>string,progress:(n:number,total:number)=>void,cancel:()=>boolean,mode:'alpha'|'green'|'blue'|'black')=>Promise<string>;
+ export let renderVideo:(width:number,height:number,duration:number,fps:30|60,render:(t:number)=>string,progress:(n:number,total:number)=>void,cancel:()=>boolean,mode:'alpha'|'webm'|'green'|'blue'|'black')=>Promise<string>;
  export let mobile=false;
  export let gps:{start:()=>Promise<void>;stop:()=>Promise<Track>;status:()=>Promise<boolean>}|undefined=undefined;
  let track=demoTrack(),roads:MapLine[]=[],start=track.points[0].t,clock=0,duration=60,offset=0;
@@ -29,7 +29,7 @@
   }catch(err){if(mapRequest===controller&&!controller.signal.aborted)mapStatus=(err instanceof Error?err.message:String(err))+' · O traçado GPS continua disponível.';}
   finally{if(mapRequest===controller){mapLoading=false;mapRequest=undefined;}}
  }
- let exportMode:'alpha'|'green'|'blue'|'black'='alpha',panel:'sync'|'visual'|'export'='sync',gpsAnchor=0;
+ let exportMode:'alpha'|'webm'|'green'|'blue'|'black'='alpha',panel:'sync'|'visual'|'export'='sync',gpsAnchor=0;
  let percent=0;
  let keyTime=0,keySpeed=0,keyStreet='',keyLat='',keyLon='';
  let selectedKey:number|null=null;
@@ -88,9 +88,9 @@
  <label>Velocímetro<select bind:value={gauge}><option value="digital">Digital</option><option value="analog">Digital + analógico</option></select></label>
  <label><input type="checkbox" bind:checked={map} disabled={manual&&!hasManualMap}/> Mostrar minimapa</label><label><input type="checkbox" bind:checked={heading}/> Girar na direção do veículo</label><label><input type="checkbox" bind:checked={tilt}/> Vista inclinada experimental (2,5D)</label><label><input type="checkbox" bind:checked={autoZoom}/> Zoom conforme a velocidade</label>
  <label>Raio do mapa (m)<input type="range" min="70" max="1200" step="10" bind:value={radius}/></label><label>Tema<select bind:value={theme}><option value="dark">Escuro</option><option value="light">Claro</option></select></label>
- {:else}<h3>Exportação</h3><p class="gps-status">Durante a produção, permaneça nesta tela até o término. O aplicativo solicitará que a tela continue acesa.</p><label>Formato de saída<select bind:value={exportMode}><option value="green">MP4 · Chroma Key verde</option><option value="blue">MP4 · Chroma Key azul</option><option value="black">MP4 · fundo preto</option><option value="alpha">MOV · QuickTime Animation (alfa)</option></select></label><small>Exporta somente a sobreposição, com a duração do vídeo original. No Kdenlive, coloque acima do vídeo no mesmo instante e aplique Chroma Key ao MP4.</small><label>FPS<select bind:value={fps}><option value={30}>30 FPS</option><option value={60}>60 FPS</option></select></label>
+ {:else}<h3>Exportação</h3><p class="gps-status">Durante a produção, permaneça nesta tela até o término. O aplicativo solicitará que a tela continue acesa.</p><label>Formato de saída<select bind:value={exportMode}><option value="green">MP4 · Chroma Key verde</option><option value="blue">MP4 · Chroma Key azul</option><option value="black">MP4 · fundo preto</option><option value="webm">WebM · VP9 com alfa</option><option value="alpha">MOV · QuickTime Animation (alfa)</option></select></label><small>Exporta somente a sobreposição, com a duração do vídeo original. No Kdenlive, coloque acima do vídeo no mesmo instante e aplique Chroma Key somente ao MP4. WebM exige editor compatível com alfa.</small><label>FPS<select bind:value={fps}><option value={30}>30 FPS</option><option value={60}>60 FPS</option></select></label>
  <button disabled={exporting} on:click={()=>void saveText('navigator.svg',svg,'image/svg+xml')}>Salvar quadro SVG</button>
- <button disabled={exporting||mapLoading} class="gold" on:click={()=>void exportClip()}>{exportMode==='alpha'?'Gerar MOV transparente':'Gerar MP4 de telemetria'}</button>
+ <button disabled={exporting||mapLoading} class="gold" on:click={()=>void exportClip()}>{exportMode==='alpha'?'Gerar MOV transparente':exportMode==='webm'?'Gerar WebM alfa':'Gerar MP4 de telemetria'}</button>
  <div class="gps-actions"><button disabled={exporting} on:click={()=>void saveGps()}>RDVGPS</button>{#if !manual}<button disabled={exporting} on:click={()=>void saveCsv()}>CSV</button><button disabled={exporting} on:click={()=>void saveGpx()}>GPX</button>{/if}</div>
  {/if}</div></div><p class="gps-status" role="status">{status}</p><small>{manual?"Dados manuais estimados.":"Sem cartografia importada, dados reais mostram apenas o traçado GPS."} Nomes dependem da cartografia disponível; a via mais próxima é uma estimativa. Perspectiva 2,5D experimental.</small>
 </section>
